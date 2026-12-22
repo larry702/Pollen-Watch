@@ -2,7 +2,11 @@
 
 Pollen Watch is a Home Assistant dashboard card that provides an at-a-glance view of pollen levels, allergy risk and dominant pollen types. Colour-coded indicators help users make informed decisions about outdoor activities.
 
-![Pollen Watch Dashboard](images/pollen_watch.png)
+<p align="center">
+  <img src="images/pollen_watch.png"
+       alt="Pollen Watch — Home Assistant"
+       width="400">
+</p>
 
 ## 1.0 Project Overview
 
