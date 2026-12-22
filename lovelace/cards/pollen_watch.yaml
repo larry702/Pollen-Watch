@@ -1,0 +1,1165 @@
+type: custom:stack-in-card
+mode: vertical
+card_mod:
+  style: |
+    ha-card {
+      background: linear-gradient(135deg, #667A99 0%, #667A99 0%);
+      border-radius: 22px;
+      overflow: hidden;
+      padding: 12px 14px 12px 14px;
+    }
+cards:
+  - type: vertical-stack
+    cards:
+      - type: custom:gauge-card-pro
+        entity: sensor.millbrae_pollen_overall_score
+        needle: true
+        min: 0
+        max: 100
+        gradient: false
+        gradient_background: false
+        segments: |-
+          {# 🎨 v0B: Show zero-state sliver only for the active zero state. #}
+          {% set lvl = states('sensor.millbrae_pollen_overall_level') %}
+          {% set start = [
+            {"from": 0, "color": "#a8e6ff"},
+            {"from": 3, "color": "#34d17a"}
+          ] if lvl == 'dormant' else [
+            {"from": 0, "color": "#b8cbd4"},
+            {"from": 3, "color": "#34d17a"}
+          ] if lvl == 'none_detected' else [
+            {"from": 0, "color": "#34d17a"}
+          ] %}
+          {# 🔒 Positive-pollen NAB bands stay unchanged. #}
+          {% set rest = [
+            {"from": 25, "color": "#f0b400"},
+            {"from": 50, "color": "#ff3b30"},
+            {"from": 75, "color": "#8e44ad"}
+          ] %}
+          {{ start + rest }}
+        titles:
+          primary: Main allergy
+          secondary: |
+            {{ states('sensor.millbrae_pollen_main_allergy') }}
+        value_texts:
+          primary: >
+            {% set lvl = states('sensor.millbrae_pollen_overall_level') %} {{
+            '❄️ ' if lvl == 'dormant' else '' }}{{ lvl | replace('_', ' ') |
+            replace('-', ' ') | title }}
+          secondary: ''
+        card_mod:
+          style: |
+            ha-card {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+      - type: custom:button-card
+        show_icon: false
+        show_name: false
+        show_state: false
+        show_label: true
+        triggers_update:
+          - sensor.millbrae_pollen_overall_level
+        label: |
+          [[[
+            // 🎨 v05 LEGEND MODEL — "dot + white word"
+            // - Each dot uses the EXACT dial segment colour, so legend and
+            //   dial always match (v03's lighter text tints didn't).
+            // - Words are white, so they're readable on the slate panel
+            //   no matter how dark the band colour is.
+            // - Thin white ring on each dot keeps dark purple/red visible.
+            // ⚠️ If a dial colour ever changes, change it HERE too —
+            //    these hex values must mirror the dial "segments" template.
+            const dot = (color, word) => `
+              <span style="white-space:nowrap;">
+                <span style="display:inline-block; width:9px; height:9px;
+                             border-radius:50%; background:${color};
+                             box-shadow:0 0 0 1px rgba(255,255,255,0.6);
+                             vertical-align:middle; margin-right:4px;"></span><span
+                      style="color:white; font-weight:600; vertical-align:middle;">${word}</span>
+              </span>`;
+            const sep = `<span style="color:rgba(255,255,255,0.55);"> · </span>`;
+
+            // ❄️ Dormant entry only while the panel is dormant
+            //    (same rule as the ice sliver on the dial)
+            // 🌫️ v0B R02: Only the active zero-state gets a legend dot.
+            const lvl = states['sensor.millbrae_pollen_overall_level']?.state;
+            const ice = lvl === 'dormant' ? dot('#a8e6ff', 'Dormant') + sep
+              : lvl === 'none_detected' ? dot('#b8cbd4', 'None detected') + sep : '';
+
+            return ice
+              + dot('#34d17a', 'Low')       + sep
+              + dot('#f0b400', 'Moderate')  + sep
+              + dot('#ff3b30', 'High')      + sep
+              + dot('#8e44ad', 'Very-high');
+          ]]]
+        styles:
+          card:
+            - background: transparent
+            - border: none
+            - box-shadow: none
+            - padding: 0
+            - margin-top: -6px
+          label:
+            - font-size: 11px
+            - opacity: 1
+            - text-shadow: 0 0 2px rgba(0,0,0,0.35)
+            - justify-self: center
+            - text-align: center
+          grid:
+            - grid-template-areas: '"l"'
+            - grid-template-columns: 1fr
+            - grid-template-rows: min-content
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: custom:button-card
+        entity: sensor.millbrae_trees_nab_level
+        icon: mdi:tree
+        name: Trees
+        show_state: false
+        card_mod:
+          style: |
+            ha-card {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+        styles:
+          card:
+            - width: 78px
+            - height: 78px
+            - margin: 0 auto
+            - padding: 6px
+            - border-radius: 50%
+            - background: rgba(255,255,255,0.03)
+            - box-shadow: none
+            - border: none
+          grid:
+            - grid-template-areas: '"i" "n"'
+            - grid-template-columns: 1fr
+            - grid-template-rows: 1fr min-content
+          icon:
+            - width: 22px
+            - height: 22px
+          name:
+            - font-size: 11px
+            - color: white
+            - text-align: center
+        state:
+          - value: low
+            styles:
+              icon:
+                - color: '#34d17a'
+          - value: moderate
+            styles:
+              icon:
+                - color: '#f0b400'
+          - value: high
+            styles:
+              icon:
+                - color: '#ff3b30'
+          - value: very-high
+            styles:
+              icon:
+                - color: '#8e44ad'
+          - value: dormant
+            styles:
+              icon:
+                - color: '#a8e6ff'
+          - value: none_detected
+            styles:
+              icon:
+                - color: '#b8cbd4'
+          - value: unavailable
+            styles:
+              icon:
+                - color: rgba(255,255,255,0.35)
+      - type: custom:button-card
+        entity: sensor.millbrae_grass_nab_level
+        icon: mdi:grass
+        name: Grass
+        show_state: false
+        card_mod:
+          style: |
+            ha-card {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+        styles:
+          card:
+            - width: 78px
+            - height: 78px
+            - margin: 0 auto
+            - padding: 6px
+            - border-radius: 50%
+            - background: rgba(255,255,255,0.03)
+            - box-shadow: none
+            - border: none
+          grid:
+            - grid-template-areas: '"i" "n"'
+            - grid-template-columns: 1fr
+            - grid-template-rows: 1fr min-content
+          icon:
+            - width: 22px
+            - height: 22px
+          name:
+            - font-size: 11px
+            - color: white
+            - text-align: center
+        state:
+          - value: low
+            styles:
+              icon:
+                - color: '#34d17a'
+          - value: moderate
+            styles:
+              icon:
+                - color: '#f0b400'
+          - value: high
+            styles:
+              icon:
+                - color: '#ff3b30'
+          - value: very-high
+            styles:
+              icon:
+                - color: '#8e44ad'
+          - value: dormant
+            styles:
+              icon:
+                - color: '#a8e6ff'
+          - value: none_detected
+            styles:
+              icon:
+                - color: '#b8cbd4'
+          - value: unavailable
+            styles:
+              icon:
+                - color: rgba(255,255,255,0.35)
+      - type: custom:button-card
+        entity: sensor.millbrae_weeds_nab_level
+        icon: mdi:spa
+        name: Weeds
+        show_state: false
+        card_mod:
+          style: |
+            ha-card {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+        styles:
+          card:
+            - width: 78px
+            - height: 78px
+            - margin: 0 auto
+            - padding: 6px
+            - border-radius: 50%
+            - background: rgba(255,255,255,0.03)
+            - box-shadow: none
+            - border: none
+          grid:
+            - grid-template-areas: '"i" "n"'
+            - grid-template-columns: 1fr
+            - grid-template-rows: 1fr min-content
+          icon:
+            - width: 22px
+            - height: 22px
+          name:
+            - font-size: 11px
+            - color: white
+            - text-align: center
+        state:
+          - value: low
+            styles:
+              icon:
+                - color: '#34d17a'
+          - value: moderate
+            styles:
+              icon:
+                - color: '#f0b400'
+          - value: high
+            styles:
+              icon:
+                - color: '#ff3b30'
+          - value: very-high
+            styles:
+              icon:
+                - color: '#8e44ad'
+          - value: dormant
+            styles:
+              icon:
+                - color: '#a8e6ff'
+          - value: none_detected
+            styles:
+              icon:
+                - color: '#b8cbd4'
+          - value: unavailable
+            styles:
+              icon:
+                - color: rgba(255,255,255,0.35)
+  - type: conditional
+    conditions:
+      - entity: sensor.millbrae_pollen_dominant_category
+        state: trees
+    card:
+      type: grid
+      columns: 3
+      square: false
+      cards:
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_trees
+          name: Trees Total
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_trees_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_trees_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_birch
+          name: Birch
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_birch_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_birch_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_cypress
+          name: Cypress
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_cypress_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_cypress_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+  - type: conditional
+    conditions:
+      - entity: sensor.millbrae_pollen_dominant_category
+        state: grass
+    card:
+      type: grid
+      columns: 3
+      square: false
+      cards:
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_grass
+          name: Grass Total
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_grass_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_grass_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_poaceae
+          name: Poaceae
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_poaceae_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_poaceae_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 0
+              - box-shadow: none
+  - type: conditional
+    conditions:
+      - entity: sensor.millbrae_pollen_dominant_category
+        state: weeds
+    card:
+      type: grid
+      columns: 3
+      square: false
+      cards:
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_weeds
+          name: Weeds Total
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_weeds_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_weeds_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_ragweed
+          name: Ragweed
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_ragweed_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_ragweed_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+        - type: custom:button-card
+          entity: sensor.kleenex_pollen_radar_millbrae_mugwort
+          name: Mugwort
+          show_state: false
+          show_icon: false
+          show_label: true
+          tap_action:
+            action: more-info
+          label: |
+            [[[
+              const level = states['sensor.millbrae_mugwort_nab_level']?.state ?? 'unknown';
+              // 🌫️ v0B: Show 'None detected', never 'none_detected'.
+              return level.replace(/[-_]/g, ' ');
+            ]]]
+          custom_fields:
+            gauge: |
+              [[[
+                const level = states['sensor.millbrae_mugwort_nab_level']?.state ?? 'low';
+                // 📍 Snap marker to the CENTER of its NAB band (no fake precision)
+                let pos = 12.5;
+                let marker = '▼';
+                if (level === 'moderate') pos = 37.5;
+                else if (level === 'high') pos = 62.5;
+                else if (level === 'very-high') pos = 87.5;
+                // ❄️ 2026-11-23: dormant = 0 ppm + freezing -> far-left edge,
+                //    snowflake marker instead of the arrow
+                else if (level === 'dormant') { pos = 3; marker = '❄'; }
+                // 🌫️ v0B R04: 0 ppm without freeze = None detected.
+                else if (level === 'none_detected') { pos = 3; marker = '○'; }
+
+                return `
+                  <div style="padding: 2px 0 0 0;">
+                    <div style="
+                      position: relative;
+                      width: 82%;
+                      height: 12px;
+                      margin: 0 auto;
+                      border-radius: 999px;
+                      background:
+                        linear-gradient(to right,
+                          #34d17a 0%, #34d17a 25%,
+                          #f0b400 25%, #f0b400 50%,
+                          #ff3b30 50%, #ff3b30 75%,
+                          #8e44ad 75%, #8e44ad 100%);
+                      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+                    ">
+                      <div style="
+                        position: absolute;
+                        left: calc(${pos}% - 7px);
+                        top: -4px;
+                        width: 14px;
+                        height: 20px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 15px;
+                        color: white;
+                        text-shadow: 0 0 2px rgba(0,0,0,0.85);
+                      ">${marker}</div>
+                    </div>
+                  </div>
+                `;
+              ]]]
+          card_mod:
+            style: |
+              ha-card {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+              }
+          styles:
+            card:
+              - padding: 8px 4px 8px 4px
+              - border-radius: 16px
+              - background: rgba(255,255,255,0.03)
+            grid:
+              - grid-template-areas: '"n" "gauge" "l"'
+              - grid-template-columns: 1fr
+              - grid-template-rows: min-content min-content min-content
+              - row-gap: 8px
+            name:
+              - font-size: 12px
+              - font-weight: 600
+              - color: white
+              - text-align: center
+            label:
+              - font-size: 12px
+              - color: rgba(255,255,255,0.92)
+              - text-align: center
+              - text-transform: capitalize
+            custom_fields:
+              gauge:
+                - align-self: center
+                - justify-self: stretch
+  - type: conditional
+    conditions:
+      - entity: sensor.millbrae_pollen_dominant_category
+        state: none
+    card:
+      type: custom:button-card
+      entity: sensor.millbrae_pollen_overall_level
+      show_state: false
+      show_icon: true
+      show_label: true
+      tap_action:
+        action: more-info
+      icon: |
+        [[[
+          return entity?.state === 'dormant'
+            ? 'mdi:snowflake'
+            : 'mdi:flower-pollen-outline';
+        ]]]
+      name: |
+        [[[
+          return entity?.state === 'dormant'
+            ? 'Pollen dormant'
+            : 'None detected';
+        ]]]
+      label: |
+        [[[
+          if (entity?.state === 'dormant') {
+            const t = states['sensor.ledi_weather_temperature_now']?.state ?? '?';
+            return `Freezing (${t}°F) · no contributors active`;
+          }
+          return 'No contributors active right now';
+        ]]]
+      triggers_update:
+        - sensor.ledi_weather_temperature_now
+      card_mod:
+        style: |
+          ha-card {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+          }
+      styles:
+        card:
+          - padding: 10px 8px 10px 8px
+          - border-radius: 16px
+          - background: rgba(255,255,255,0.03)
+        grid:
+          - grid-template-areas: '"i" "n" "l"'
+          - grid-template-columns: 1fr
+          - grid-template-rows: min-content min-content min-content
+          - row-gap: 4px
+        icon:
+          - width: 26px
+          - height: 26px
+          - color: >
+              [[[ return entity?.state === 'dormant' ? '#a8e6ff' : '#b8cbd4';
+              ]]]
+        name:
+          - font-size: 13px
+          - font-weight: 600
+          - color: white
+          - justify-self: center
+          - text-align: center
+        label:
+          - font-size: 12px
+          - color: rgba(255,255,255,0.80)
+          - justify-self: center
+          - text-align: center
