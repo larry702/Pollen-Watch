@@ -1,0 +1,618 @@
+###############################################################################
+# 🌼 PACKAGE: pollen_kleenex.yaml
+#
+# 🎯 PURPOSE
+# - Centralize Kleenex / Millbrae pollen logic in one Home Assistant package.
+# - Keep Lovelace/view_weather.yaml as display-only.
+# - Log pollen data once per source update.
+# - Provide stable NAB-style helper sensors for dashboard cards.
+# - ❄️ Show "dormant" (instead of "low") when pollen = 0 AND it's freezing.
+#
+# 📡 SOURCE ENTITIES
+# - sensor.kleenex_pollen_radar_millbrae_*   (pollen counts + levels)
+# - sensor.millbrae_weather_temperature_now      (°F, used for freeze check)
+#
+# 🏷️ LEVEL STATES USED BY ALL "NAB LEVEL" SENSORS
+#   dormant   ❄️  pollen = 0 AND binary_sensor.millbrae_pollen_freeze_check = on
+#                 (freeze check on = temperature 32°F or below)
+#   none_detected  pollen = 0 and freeze check off
+#   low       🟢  positive pollen count within the NAB "low" ceiling
+#   moderate  🟡
+#   high      🟠
+#   very-high 🔴
+#   (unavailable) ⚠️ Kleenex source isn't a number -> entity goes unavailable
+#
+# 📏 NAB THRESHOLDS (grains/m³) — American Academy of Allergy, Asthma & Immunology
+#   Trees : low ≤14  | moderate ≤89 | high ≤1499 | very-high 1500+
+#   Grass : low ≤4   | moderate ≤19 | high ≤199  | very-high 200+
+#   Weeds : low ≤9   | moderate ≤49 | high ≤499  | very-high 500+
+#
+# ⚠️ NOTE TO FUTURE ME — TWO KINDS OF COMMENTS IN THIS FILE
+#   #  ...  #   = YAML comment. ONLY safe OUTSIDE a template block.
+#   {# ... #}   = Jinja comment. Use this INSIDE "state: >" blocks.
+#   A "#" line inside a "state: >" block is NOT a comment — it becomes part
+#   of the template text and ends up in the sensor's state. Don't do it!
+#
+# 🔑 UNIQUE_ID RULE
+#   NEVER change an existing unique_id. HA links entity_id <-> unique_id in
+#   the entity registry; a changed unique_id = brand-new entity = "_2" suffix.
+#   Changing name/state/icon/availability is safe. New sensors get a fresh
+#   random UUID (uuidgen) BEFORE the first reload.
+#
+# 📜 REVISION HISTORY
+# 2026-06-17
+#   R01 - Created package from scattered automation/template/dashboard logic.
+#   R02 - Kept all existing unique_id values to avoid duplicate _2 entities.
+#   R03 - Reworked pollen logger to trigger once from last_updated.
+#   R04 - Removed duplicate file write.
+#   R05 - Fixed weeds level accidentally using grass level.
+# 2026-11-23 (v02 — winter update ❄️)
+#   R06 - NEW binary_sensor.millbrae_pollen_freeze_check (temp < 33°F,
+#         2h delay_off to stop flapping). Only NEW unique_id in this version.
+#   R07 - Added "dormant" level to all 18 NAB level sensors
+#         (pollen = 0 AND freeze check on).
+#   R08 - Added availability: to all NAB level sensors so a Kleenex dropout
+#         shows "unavailable" instead of faking a 0 -> "low"/"dormant".
+#   R09 - Overall Level: added "dormant" (ranked below "low").
+#   R10 - Overall Score: "dormant" maps to 0.
+#   R11 - Summary: added dormant text.
+#   R12 - Dominant Category: returns "none" when all three are 0
+#         (was wrongly returning "trees" because 0 >= 0).
+#   R13 - CSV logger: appended temperature + freeze check columns at END
+#         (end-of-row so older CSV rows still line up column-for-column).
+#   R14 - All existing unique_id values unchanged. ✅
+#   R15 - Main Allergy: default 'None' -> 'No pollen'. HA was converting
+#         the text "None" to a null state, so the dial showed "unknown".
+# 2026-11-23 (v03 — consistency 🌡️)
+#   R16 - Freeze check: "< 33" -> "<= 32" so the rule matches the
+#         scientific freezing point (32°F) and the dashboard's "Freezing"
+#         label. Same result for whole-degree readings; reads cleaner.
+#         (R06 above describes the original < 33 rule — kept as history.)
+# 2026-11-23 (v0B — zero pollen distinction)
+#   R17 - All 17 NAB helpers: 0 + freeze = dormant; 0 + no freeze = none_detected.
+#   R18 - Overall level, summary and gauge score support none_detected.
+#   R19 - Existing freeze delay, NAB thresholds and unique_ids preserved.
+###############################################################################
+
+automation:
+  ###########################################################################
+  # 🌿 AUTOMATION: POLLEN CSV LOGGER
+  ###########################################################################
+  - id: '1724655803411'
+    alias: "Pollen: grass_weed_tree levels"
+    description: >-
+      Logs grass, weed, and tree pollen values once per pollen data update.
+    mode: single
+
+    triggers:
+      # 🕒 Fire when Kleenex publishes new data. The 30s "for:" lets all the
+      #    other kleenex_* sensors finish updating before we read them.
+      - trigger: state
+        entity_id:
+          - sensor.kleenex_pollen_radar_millbrae_last_updated
+        for: "00:00:30"
+
+    conditions:
+      # 🛡️ Skip HA restarts / reloads (from_state none) and attribute-only
+      #    changes — only log when the timestamp itself really changed.
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none
+             and trigger.to_state is not none
+             and trigger.from_state.state != trigger.to_state.state }}
+
+    actions:
+      # 📝 CSV column order (R13 added the last two columns):
+      #    timestamp, tag, grass, grass_lvl, trees, trees_lvl, weeds,
+      #    weeds_lvl, kleenex_last_updated, temp_F, freeze_check
+      - action: notify.send_message
+        target:
+          entity_id: notify.file_5
+        data:
+          message: >-
+            {{ now().strftime('%d %b: %X') }},IOS005a,
+            {{ states('sensor.kleenex_pollen_radar_millbrae_grass') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_grass_level') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_trees') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_trees_level') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_weeds') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_weeds_level') }},
+            {{ states('sensor.kleenex_pollen_radar_millbrae_last_updated') }},
+            {{ states('sensor.millbrae_weather_temperature_now') }},
+            {{ states('binary_sensor.millbrae_pollen_freeze_check') }}
+
+    trace:
+      stored_traces: 10
+
+template:
+  #############################################################################
+  # ❄️ FREEZE CHECK (NEW in R06)
+  # One shared "is it freezing?" switch so the 18 level sensors don't each
+  # repeat the temperature logic. Change the threshold HERE only.
+  #############################################################################
+  - binary_sensor:
+      - name: Millbrae Pollen Freeze Check
+        unique_id: e7c4a1f9-2b6d-4f83-9a50-6d1e8c3b72f4   # 🆕 new in v02
+        icon: mdi:snowflake-thermometer
+        # ⚠️ Weather sensor offline -> this goes "unavailable" (NOT "on"),
+        #    so a dead temp sensor can never cause a false "dormant".
+        availability: "{{ states('sensor.millbrae_weather_temperature_now') | is_number }}"
+        # 🌡️ FREEZING = 32°F or below (freezing point of water). R16: one
+        #    number everywhere — code, comments and the dashboard's
+        #    "Freezing (xx°F)" label all agree. To change the rule, edit the
+        #    32 on the next line ONLY; everything downstream follows.
+        #    float(99) is a fail-safe default: 99 = definitely NOT frozen.
+        state: "{{ states('sensor.millbrae_weather_temperature_now') | float(99) <= 32 }}"
+        # ⏳ Turns ON immediately at 32°F or below, but waits 2h of warmer
+        #    readings before turning OFF. Stops flapping when the temperature
+        #    hovers around freezing, and reflects that frozen ground/plants
+        #    lag behind air temp.
+        delay_off: "02:00:00"
+
+  - sensor:
+      #########################################################################
+      # 🌳 PRIMARY POLLEN CATEGORIES — NAB LEVELS
+      # Pattern used by EVERY level sensor below:
+      #   1) availability: Kleenex value must be a number, else "unavailable"
+      #   2) 0 + freezing  -> dormant ❄️
+      #   3) otherwise     -> normal NAB thresholds
+      # float(0) is kept as a belt-and-braces default; availability already
+      # stops non-numbers from reaching the dashboard.
+      #########################################################################
+      - name: Millbrae Trees NAB Level
+        unique_id: 1a4a5d58-0d5e-4c3f-9d31-8b6c1c91a111   # 🔒 original
+        icon: mdi:tree
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_trees') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_trees') | float(0) %}
+          {# ❄️ Zero pollen AND freezing = plants are dormant, not "low" #}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %}
+              dormant
+            {% else %}
+              none_detected
+            {% endif %}
+          {% elif x <= 14 %}
+            low
+          {% elif x <= 89 %}
+            moderate
+          {% elif x <= 1499 %}
+            high
+          {% else %}
+            very-high
+          {% endif %}
+
+      - name: Millbrae Grass NAB Level
+        unique_id: 7c2b0f2e-4a71-4f88-b8d2-3e1c77a22222   # 🔒 original
+        icon: mdi:grass
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_grass') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_grass') | float(0) %}
+          {# ❄️ Zero pollen AND freezing = dormant #}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %}
+              dormant
+            {% else %}
+              none_detected
+            {% endif %}
+          {% elif x <= 4 %}
+            low
+          {% elif x <= 19 %}
+            moderate
+          {% elif x <= 199 %}
+            high
+          {% else %}
+            very-high
+          {% endif %}
+
+      - name: Millbrae Weeds NAB Level
+        unique_id: 9f0c62c4-0c3d-4d3f-8f57-91e9bb333333   # 🔒 original
+        icon: mdi:spa
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_weeds') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_weeds') | float(0) %}
+          {# ❄️ Zero pollen AND freezing = dormant #}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %}
+              dormant
+            {% else %}
+              none_detected
+            {% endif %}
+          {% elif x <= 9 %}
+            low
+          {% elif x <= 49 %}
+            moderate
+          {% elif x <= 499 %}
+            high
+          {% else %}
+            very-high
+          {% endif %}
+
+      #########################################################################
+      # 🌳 TREE CONTRIBUTORS — TREE NAB THRESHOLDS (14 / 89 / 1499)
+      # Same pattern as the primary sensors, compact one-line-per-branch style.
+      #########################################################################
+      - name: Millbrae Hazel NAB Level
+        unique_id: 2f6eb5c1-4d0b-4bb4-8c92-c3d0f2860101   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_hazel') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_hazel') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Elm NAB Level
+        unique_id: 4a58e7d5-35d1-4fd8-9b7f-d7fcb2580202   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_elm') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_elm') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Pine NAB Level
+        unique_id: 6161a0f7-7ef9-4b33-a4c1-c2ce25bf0303   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_pine') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_pine') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Alder NAB Level
+        unique_id: 3c4d9f2a-9c11-4c77-9d99-8e2e44444444   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_alder') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_alder') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Poplar NAB Level
+        unique_id: 5d6f1b4c-6b33-4e99-b222-af4f66666666   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_poplar') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_poplar') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Oak NAB Level
+        unique_id: 74ec06d1-9df2-4333-bc06-18c155140404   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_oak') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_oak') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Plane NAB Level
+        unique_id: 886e61b0-53d6-4e90-9c5e-e2b335070505   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_plane') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_plane') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Birch NAB Level
+        unique_id: 4c5e0a3b-5a22-4d88-a111-9f3f55555555   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_birch') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_birch') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Cypress NAB Level
+        unique_id: a91f5f07-34b5-4700-b81b-f7ef40c30606   # 🔒 original
+        icon: mdi:tree-outline
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_cypress') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_cypress') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 14 %} low
+          {% elif x <= 89 %} moderate
+          {% elif x <= 1499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      #########################################################################
+      # 🌾 GRASS CONTRIBUTORS — GRASS NAB THRESHOLDS (4 / 19 / 199)
+      #########################################################################
+      - name: Millbrae Poaceae NAB Level
+        unique_id: b17d9d4d-3e7d-4d2e-a5f6-5e5e5a9f0707   # 🔒 original
+        icon: mdi:grass
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_poaceae') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_poaceae') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 4 %} low
+          {% elif x <= 19 %} moderate
+          {% elif x <= 199 %} high
+          {% else %} very-high
+          {% endif %}
+
+      #########################################################################
+      # 🌱 WEED CONTRIBUTORS — WEED NAB THRESHOLDS (9 / 49 / 499)
+      #########################################################################
+      - name: Millbrae Mugwort NAB Level
+        unique_id: c28e9d9a-cf17-4de0-b6fe-5e73ce080808   # 🔒 original
+        icon: mdi:flower-pollen
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_mugwort') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_mugwort') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 9 %} low
+          {% elif x <= 49 %} moderate
+          {% elif x <= 499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Chenopod NAB Level
+        unique_id: d39f0eab-d026-44b4-9ff8-942db2090909   # 🔒 original
+        icon: mdi:flower-pollen
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_chenopod') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_chenopod') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 9 %} low
+          {% elif x <= 49 %} moderate
+          {% elif x <= 499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Ragweed NAB Level
+        unique_id: e4b00fbc-e137-45c8-a0f9-a53ec30a1010   # 🔒 original
+        icon: mdi:flower-pollen
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_ragweed') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_ragweed') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 9 %} low
+          {% elif x <= 49 %} moderate
+          {% elif x <= 499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      - name: Millbrae Nettle NAB Level
+        unique_id: f5c110cd-f248-4631-b101-b68fd40b1111   # 🔒 original
+        icon: mdi:flower-pollen
+        availability: "{{ states('sensor.kleenex_pollen_radar_millbrae_nettle') | is_number }}"
+        state: >
+          {% set x = states('sensor.kleenex_pollen_radar_millbrae_nettle') | float(0) %}
+          {% if x == 0 %}
+            {% if is_state('binary_sensor.millbrae_pollen_freeze_check', 'on') %} dormant
+            {% else %} none_detected
+            {% endif %}
+          {% elif x <= 9 %} low
+          {% elif x <= 49 %} moderate
+          {% elif x <= 499 %} high
+          {% else %} very-high
+          {% endif %}
+
+      #########################################################################
+      # 🌿 OVERALL LEVEL
+      # Worst of the three primary categories wins. Order matters:
+      #   very-high > high > moderate > low > dormant / none_detected > unknown
+      # "dormant" is checked AFTER "low" on purpose (R09): if even one category
+      # is a real "low", the overall is "low", not "dormant".
+      # If a category is "unavailable" it simply doesn't match anything.
+      #########################################################################
+      - name: Millbrae Pollen Overall Level
+        unique_id: 0f7e2c2d-ccab-4c28-9d1d-d6cb0fd5c101   # 🔒 original
+        icon: mdi:flower-pollen
+        state: >
+          {% set grass = states('sensor.millbrae_grass_nab_level') %}
+          {% set trees = states('sensor.millbrae_trees_nab_level') %}
+          {% set weeds = states('sensor.millbrae_weeds_nab_level') %}
+          {% set all = [grass, trees, weeds] %}
+          {% set valid = all | select('in', ['dormant', 'none_detected', 'low', 'moderate', 'high', 'very-high']) | list | count == 3 %}
+
+          {% if 'very-high' in all %}
+            very-high
+          {% elif 'high' in all %}
+            high
+          {% elif 'moderate' in all %}
+            moderate
+          {% elif 'low' in all %}
+            low
+          {# ❄️ R09: only reached when nothing is low or above #}
+          {% elif valid and 'dormant' in all and 'none_detected' not in all %}
+            dormant
+          {% elif valid and 'none_detected' in all %}
+            none_detected
+          {% elif valid and 'dormant' in all %}
+            dormant
+          {% else %}
+            unknown
+          {% endif %}
+
+      #########################################################################
+      # 🎯 OVERALL SCORE
+      # Midpoint of each quarter of a 0-100 gauge. Dormant = 0 (R10) so the
+      # gauge needle sits at empty in winter. Unknown also = 0 (unchanged).
+      #########################################################################
+      - name: Millbrae Pollen Overall Score
+        unique_id: 7f2aa6e7-13dc-4b55-b2b4-bfc6d36d5102   # 🔒 original
+        unit_of_measurement: "%"
+        icon: mdi:gauge
+        state: >
+          {% set level = states('sensor.millbrae_pollen_overall_level') %}
+          {% if level == 'low' %}
+            12.5
+          {% elif level == 'moderate' %}
+            37.5
+          {% elif level == 'high' %}
+            62.5
+          {% elif level == 'very-high' %}
+            87.5
+          {# Dormant, none_detected and unknown map to zero (display score only) #}
+          {% else %}
+            0
+          {% endif %}
+
+      #########################################################################
+      # 🍃 MAIN ALLERGY
+      # Highest raw value wins. Uses ">" (not ">="), so when EVERYTHING is 0
+      # nothing beats the starting value and the default name is returned.
+      #
+      # 🐛 R15 BUG FIX: the default used to be the word 'None'. HA converts a
+      #    template result of exactly "None" into a real Python None, which
+      #    the entity shows as "unknown" (seen on the dashboard 2026-11-23).
+      #    Default is now 'No pollen' — plain text, never type-converted.
+      #    ⚠️ Avoid bare None / True / False / numbers as text states.
+      #########################################################################
+      - name: Millbrae Pollen Main Allergy
+        unique_id: a0eb5700-2f65-4e53-8c68-0cefc6f5f103   # 🔒 original
+        icon: mdi:leaf
+        state: >
+          {% set ns = namespace(name='No pollen', value=0) %}
+          {% set candidates = [
+            ('Alder', states('sensor.kleenex_pollen_radar_millbrae_alder') | float(0)),
+            ('Birch', states('sensor.kleenex_pollen_radar_millbrae_birch') | float(0)),
+            ('Chenopod', states('sensor.kleenex_pollen_radar_millbrae_chenopod') | float(0)),
+            ('Cypress', states('sensor.kleenex_pollen_radar_millbrae_cypress') | float(0)),
+            ('Elm', states('sensor.kleenex_pollen_radar_millbrae_elm') | float(0)),
+            ('Grass', states('sensor.kleenex_pollen_radar_millbrae_grass') | float(0)),
+            ('Hazel', states('sensor.kleenex_pollen_radar_millbrae_hazel') | float(0)),
+            ('Mugwort', states('sensor.kleenex_pollen_radar_millbrae_mugwort') | float(0)),
+            ('Nettle', states('sensor.kleenex_pollen_radar_millbrae_nettle') | float(0)),
+            ('Oak', states('sensor.kleenex_pollen_radar_millbrae_oak') | float(0)),
+            ('Pine', states('sensor.kleenex_pollen_radar_millbrae_pine') | float(0)),
+            ('Plane', states('sensor.kleenex_pollen_radar_millbrae_plane') | float(0)),
+            ('Poaceae', states('sensor.kleenex_pollen_radar_millbrae_poaceae') | float(0)),
+            ('Poplar', states('sensor.kleenex_pollen_radar_millbrae_poplar') | float(0)),
+            ('Ragweed', states('sensor.kleenex_pollen_radar_millbrae_ragweed') | float(0)),
+            ('Trees', states('sensor.kleenex_pollen_radar_millbrae_trees') | float(0)),
+            ('Weeds', states('sensor.kleenex_pollen_radar_millbrae_weeds') | float(0))
+          ] %}
+
+          {% for item in candidates %}
+            {% if item[1] > ns.value %}
+              {% set ns.name = item[0] %}
+              {% set ns.value = item[1] %}
+            {% endif %}
+          {% endfor %}
+
+          {{ ns.name }}
+
+      #########################################################################
+      # 📝 SUMMARY TEXT
+      #########################################################################
+      - name: Millbrae Pollen Summary
+        unique_id: b73e334c-c8c3-4c2d-a7f7-e9a3d0535104   # 🔒 original
+        icon: mdi:text
+        state: >
+          {% set level = states('sensor.millbrae_pollen_overall_level') %}
+
+          {% if level in ['very-high', 'high'] %}
+            Likely to cause symptoms in pollen-sensitive individuals.
+          {% elif level == 'moderate' %}
+            May cause symptoms in pollen-sensitive individuals.
+          {% elif level == 'low' %}
+            Low pollen load today for most individuals.
+          {# ❄️ R11: new winter message #}
+          {% elif level == 'dormant' %}
+            Pollen dormant – freezing conditions, no pollen reported.
+          {% elif level == 'none_detected' %}
+            No pollen detected in the current readings.
+          {% else %}
+            Data unavailable.
+          {% endif %}
+
+      #########################################################################
+      # 🧭 DOMINANT CATEGORY
+      # R12 bug fix: with trees = grass = weeds = 0, "trees >= grass and
+      # trees >= weeds" is TRUE (0 >= 0), so it used to say "trees" in the
+      # middle of winter. Zero-total check now runs first.
+      #########################################################################
+      - name: Millbrae Pollen Dominant Category
+        unique_id: 6e99e463-a711-48b8-ac8d-52ab4543cb11   # 🔒 original
+        icon: mdi:sitemap-outline
+        state: >
+          {% set trees = states('sensor.kleenex_pollen_radar_millbrae_trees') | float(0) %}
+          {% set grass = states('sensor.kleenex_pollen_radar_millbrae_grass') | float(0) %}
+          {% set weeds = states('sensor.kleenex_pollen_radar_millbrae_weeds') | float(0) %}
+
+          {# 🚫 R12: nothing in the air = no dominant category #}
+          {% if trees + grass + weeds == 0 %}
+            none
+          {% elif trees >= grass and trees >= weeds %}
+            trees
+          {% elif grass >= weeds %}
+            grass
+          {% else %}
+            weeds
+          {% endif %}
