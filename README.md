@@ -158,7 +158,7 @@ Detailed revision history and engineering comments are retained within the packa
 - [Home Assistant](https://www.home-assistant.io/)
 - [American Academy of Allergy, Asthma & Immunology (AAAAI)](https://www.aaaai.org/)
 - National Allergy Bureau (NAB)
-- Kleenex Pollen Radar
+- Kleenex/Scottex pollenradar custom component integration for Home Assistant. 
 - Developers and maintainers of the Home Assistant frontend components used by this project.
 
 Pollen Watch is an independent Home Assistant project and is not affiliated with or endorsed by the organisations listed above.
